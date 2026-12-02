@@ -56,6 +56,18 @@ FIELDS = [
 ]
 
 
+def peak_memory_mb() -> float:
+    """Peak memory of this process. ``ru_maxrss`` is avoided on Linux, since it
+    is inherited from the parent process."""
+    status = Path("/proc/self/status")
+    if status.is_file():
+        for line in status.read_text().splitlines():
+            if line.startswith("VmHWM"):
+                return int(line.split()[1]) / 1024.0
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / (1024.0**2 if sys.platform == "darwin" else 1024.0)
+
+
 def set_threads(threads: int) -> None:
     """Limit the number of threads used by dask, OpenCV and numba."""
     import cv2
@@ -130,7 +142,9 @@ class Timer:
         return result
 
 
-def run_fluorescence(path: Path, workdir: Path) -> tuple[dict, tuple]:
+def run_fluorescence(
+    path: Path, workdir: Path, video: bool, motion_scale: float
+) -> tuple[dict, tuple]:
     import ap_features as apf
     import mps
     import mps.analysis
@@ -168,17 +182,20 @@ def run_fluorescence(path: Path, workdir: Path) -> tuple[dict, tuple]:
         return apf.beat.align_beats(filtered, apd_point=50, N=200)
 
     timer("Ensemble average", ensemble)
-    timer(
-        "Render mp4",
-        mps.utils.frames2mp4,
-        frames,
-        str(workdir / "fluorescence.mp4"),
-        framerate=data.framerate,
-    )
+    if video:
+        timer(
+            "Render mp4",
+            mps.utils.frames2mp4,
+            frames,
+            str(workdir / "fluorescence.mp4"),
+            framerate=data.framerate,
+        )
     return timer.times, frames.shape + (np.dtype(frames.dtype).itemsize,)
 
 
-def run_motion(path: Path, workdir: Path) -> tuple[dict, tuple]:
+def run_motion(
+    path: Path, workdir: Path, video: bool, motion_scale: float
+) -> tuple[dict, tuple]:
     import ap_features as apf
     import mps
     import mps_motion
@@ -188,7 +205,7 @@ def run_motion(path: Path, workdir: Path) -> tuple[dict, tuple]:
     opt_flow = mps_motion.OpticalFlow(data, flow_algorithm="farneback")
 
     def velocity():
-        v = opt_flow.get_velocities(spacing=SPACING)
+        v = opt_flow.get_velocities(spacing=SPACING, scale=motion_scale)
         return v.norm().mean().compute()
 
     v_mean = timer("Velocity (Farneback)", velocity)
@@ -202,7 +219,9 @@ def run_motion(path: Path, workdir: Path) -> tuple[dict, tuple]:
 
     def displacement():
         u = opt_flow.get_displacements(
-            reference_frame=data.time_stamps[ref_index], recompute=True
+            reference_frame=data.time_stamps[ref_index],
+            recompute=True,
+            scale=motion_scale,
         )
         u_norm = u.norm()
         return u_norm.mean().compute(), u_norm.max().compute()
@@ -228,13 +247,14 @@ def run_motion(path: Path, workdir: Path) -> tuple[dict, tuple]:
             mps_motion.stats.find_two_peaks(vb.y)
 
     timer("Contractility features", features)
-    timer(
-        "Render mp4",
-        mps.utils.frames2mp4,
-        data.frames,
-        str(workdir / "motion.mp4"),
-        framerate=data.framerate,
-    )
+    if video:
+        timer(
+            "Render mp4",
+            mps.utils.frames2mp4,
+            data.frames,
+            str(workdir / "motion.mp4"),
+            framerate=data.framerate,
+        )
     return timer.times, data.frames.shape + (data.frames.dtype.itemsize,)
 
 
@@ -242,13 +262,19 @@ RUNNERS = {"fluorescence": run_fluorescence, "motion": run_motion}
 DATASETS = {"fluorescence": "fl_data.npy", "motion": "motion_data.npy"}
 
 
-def run_case(modality: str, path: str, threads: int, workdir: str):
+def run_case(
+    modality: str,
+    path: str,
+    threads: int,
+    workdir: str,
+    video: bool,
+    motion_scale: float,
+):
     """Run one case in a fresh process and return the stage times."""
     set_threads(threads)
     logging.disable(logging.WARNING)
-    times, shape = RUNNERS[modality](Path(path), Path(workdir))
-    peak_rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
-    return times, shape, peak_rss_mb
+    times, shape = RUNNERS[modality](Path(path), Path(workdir), video, motion_scale)
+    return times, shape, peak_memory_mb()
 
 
 def main() -> None:
@@ -266,6 +292,15 @@ def main() -> None:
         nargs=2,
         metavar=("NX", "NY"),
         help="Resample the frames to this size (overrides --scales)",
+    )
+    parser.add_argument(
+        "--no-video", action="store_true", help="Skip rendering the mp4 video"
+    )
+    parser.add_argument(
+        "--motion-scale",
+        type=float,
+        default=1.0,
+        help="Scale factor for down-sampling images before estimating the motion",
     )
     parser.add_argument(
         "--max-frames", type=int, help="Only use the first MAX_FRAMES frames"
@@ -302,7 +337,13 @@ def main() -> None:
                 for _ in range(args.repeats):
                     with ProcessPoolExecutor(1, mp_context=ctx) as pool:
                         future = pool.submit(
-                            run_case, modality, str(path), args.threads, tmp
+                            run_case,
+                            modality,
+                            str(path),
+                            args.threads,
+                            tmp,
+                            not args.no_video,
+                            args.motion_scale,
                         )
                         runs.append(future.result())
             except BrokenProcessPool:
