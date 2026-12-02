@@ -1,0 +1,40 @@
+[project]
+name = "simber-chapter1"
+version = "2026.0.0"
+description = "Code and notebooks for Chapter 1 of the SIMBER book: analyzing cardiac microphysiological systems"
+authors = [{name = "Henrik Finsberg", email = "henriknf@simula.no"}]
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ap_features>=2026.2.1",
+    "cardiac-mps>=2026.2.0",
+    "matplotlib",
+    "mps_motion>=0.6.0",
+    "numpy",
+]
+
+[project.optional-dependencies]
+notebooks = [
+    "ipykernel",
+    "jupyterlab",
+    "nbconvert",
+]
+lite = [
+    "jupyter-server",
+    "jupyterlite-core==0.8.7",
+    "jupyterlite-pyodide-kernel==0.8.7",
+]
+dev = [
+    "ruff",
+]
+
+[project.urls]
+Homepage = "https://github.com/ComputationalPhysiology/simber-chapter1"
+
+[tool.setuptools]
+py-modules = []
+
+[tool.ruff]
+line-length = 88
+extend-include = ["*.ipynb"]

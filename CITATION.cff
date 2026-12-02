@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "simber-chapter1: Code and notebooks for analyzing cardiac microphysiological systems"
+type: software
+authors:
+  - family-names: Finsberg
+    given-names: Henrik
+    orcid: "https://orcid.org/0000-0003-3766-2393"
+license: MIT
+repository-code: "https://github.com/ComputationalPhysiology/simber-chapter1"
+keywords:
+  - cardiac microphysiological systems
+  - hiPSC-CM
+  - optical flow
+  - action potential
+references:
+  - type: dataset
+    title: "Example data for Advancing cardiac microphysiological systems for characterizing human-specific cardiac physiology and pharmacology"
+    doi: "10.5281/zenodo.23211340"
+    authors:
+      - family-names: Finsberg
+        given-names: Henrik

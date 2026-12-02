@@ -1,0 +1,22 @@
+# Data (downloaded from Zenodo by scripts/download_data.py)
+data/
+
+# Generated output
+figures/
+executed/
+benchmark_results.csv
+
+# JupyterLite build
+lite/content/
+lite/.jupyterlite.doit.db
+_site/
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store

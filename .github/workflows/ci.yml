@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python3 -m pip install ".[notebooks,dev]"
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Cache data
+        uses: actions/cache@v6
+        with:
+          path: data
+          key: data-zenodo-23211340
+      - name: Download data
+        run: python3 scripts/download_data.py
+      - name: Make figures
+        run: python3 scripts/make_figures.py
+      - name: Run notebooks
+        working-directory: notebooks
+        run: |
+          for nb in *.ipynb; do
+            jupyter nbconvert --to notebook --execute --output-dir ../executed "$nb"
+          done
+      - name: Benchmark (smoke test)
+        run: python3 scripts/benchmark.py --scales 1 --tiles 1 --repeats 1 --threads 2 --output benchmark_results.csv
+      - name: Upload figures and benchmark results
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: |
+            figures
+            executed
+            benchmark_results.csv

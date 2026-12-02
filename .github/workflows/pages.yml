@@ -1,0 +1,56 @@
+name: JupyterLite
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python3 -m pip install ".[lite]"
+      - name: Cache data
+        uses: actions/cache@v6
+        with:
+          path: data
+          key: data-zenodo-23211340
+      - name: Download data
+        run: python3 scripts/download_data.py
+      - name: Prepare content
+        run: |
+          python3 scripts/make_lite_data.py --output-dir lite/content/data
+          mkdir -p lite/content/notebooks
+          cp notebooks/*.ipynb lite/content/notebooks/
+      - name: Build JupyterLite site
+        working-directory: lite
+        run: jupyter lite build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
