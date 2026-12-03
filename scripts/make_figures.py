@@ -26,6 +26,7 @@ import mps.analysis
 import mps_motion
 import numpy as np
 from download_data import download_data, is_valid_npy
+from mps_motion import direction
 
 logger = logging.getLogger(__name__)
 
@@ -423,7 +424,12 @@ def compute_motion(motion_data):
     reference_frame = motion_data.time_stamps[ref_index]
     u = opt_flow.get_displacements(reference_frame=reference_frame, recompute=True)
     u_norm = u.norm()
+    d = direction.analyze_direction(u)
     return {
+        "direction": d,
+        # Displacement vectors at the time of maximum contraction (um). The
+        # stored displacement is scaled by 1 / scale (see FrameSequence).
+        "u_peak": np.asarray(u.array[:, :, d.peak_index, :]) * u.scale,
         "t": motion_data.time_stamps,
         "t_v": t_v,
         "v_mean": v_mean,
@@ -568,6 +574,75 @@ def plot_motion_features(m, outdir: Path, beat_index: int = 1) -> None:
     savefig(fig, outdir, "motion_features.png")
 
 
+def plot_direction(m, outdir: Path, step: int = 16) -> None:
+    """Displacement vectors at maximum contraction and the axial strain."""
+    d = m["direction"]
+    u_peak = m["u_peak"]
+    fig, ax = plt.subplots(
+        2,
+        1,
+        figsize=figsize(1.0, 3.6),
+        height_ratios=[1.25, 1.0],
+        layout="constrained",
+    )
+
+    # The images are shown transposed, as in the other figures, so the
+    # horizontal axis is array axis 0 and the vertical axis is array axis 1.
+    # Displacement component 0 is along array axis 1 and component 1 along
+    # array axis 0 (image convention).
+    ax[0].imshow(m["u_max"].T, cmap="gray")
+    ax[0].contour(d.mask.T, levels=[0.5], colors="C0", linewidths=0.6)
+    rows, cols = np.meshgrid(
+        np.arange(0, u_peak.shape[0], step),
+        np.arange(0, u_peak.shape[1], step),
+        indexing="ij",
+    )
+    sub = u_peak[::step, ::step]
+    inside = d.mask[::step, ::step]
+    q = ax[0].quiver(
+        rows[inside],
+        cols[inside],
+        sub[..., 1][inside],
+        sub[..., 0][inside],
+        color="C1",
+        angles="xy",
+        scale_units="xy",
+        scale=0.15,
+        width=0.004,
+    )
+    ax[0].quiverkey(q, 0.86, 1.06, 2.0, r"2\,$\mu$m", labelpos="E", coordinates="axes")
+    # Principal axis through the centroid of the tissue
+    a = np.radians(d.angle)
+    e = np.array([np.sin(a), np.cos(a)])  # (horizontal, vertical) in the plot
+    r0, c0 = np.argwhere(d.mask).mean(axis=0)
+    half = 0.5 * u_peak.shape[0]
+    ax[0].plot(
+        [r0 - half * e[0], r0 + half * e[0]],
+        [c0 - half * e[1], c0 + half * e[1]],
+        "w--",
+        linewidth=0.7,
+    )
+    ax[0].set_xlim(0, u_peak.shape[0] - 1)
+    ax[0].set_ylim(u_peak.shape[1] - 1, 0)
+    ax[0].set_xlabel("$x$ (pixels)")
+    ax[0].set_ylabel("$y$ (pixels)")
+    ax[0].spines[["top", "right"]].set_visible(True)
+    ax[0].set_title("(a)", loc="left")
+
+    ax[1].plot(m["t"], 100 * d.axial)
+    ax[1].axhline(0, color="k", linewidth=0.4)
+    ax[1].set_xlabel("Time (ms)")
+    ax[1].set_ylabel(f"Axial strain ({pct()})")
+    ax[1].set_title("(b)", loc="left")
+    savefig(fig, outdir, "direction.png")
+
+    angle = (180.0 - d.angle) % 180.0 - 90.0
+    logger.info(
+        f"Principal axis {angle:.1f} degrees from the long axis of the tissue, "
+        f"anisotropy {d.anisotropy:.2f}, peak axial strain {100 * d.axial.min():.2f} %"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
@@ -610,6 +685,7 @@ def main() -> None:
     plot_max_displacement(m, outdir)
     plot_mean_displacement(m, outdir)
     plot_motion_features(m, outdir)
+    plot_direction(m, outdir)
 
 
 if __name__ == "__main__":
